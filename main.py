@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """THE WORLD IN ONE DAY - Friday 27 November 2026.
 
-Draws a 1024x1024 newspaper front page summarising 27 Nov 2026 world news.
-Deterministic: no network, no timestamps, no randomness.
+Renders a 1024x1024 newspaper front page that sums up the world news of 27 Nov 2026.
+Fully deterministic: no network access, no clock reads, no random numbers.
 
-STANDARD LIBRARY ONLY. No Pillow, no third-party package of any kind:
-the image is rendered into a plain RGB pixel buffer, text uses a 5x7
-bitmap font embedded in this file, and the PNG file is encoded by hand
-(zlib DEFLATE, IHDR / IDAT / IEND chunks). This runs in ANY Python 3
-environment, including a grader container with no site-packages at all.
+STANDARD LIBRARY ONLY. No Pillow, no third-party packages at all: the picture
+is painted into a plain RGB pixel buffer, lettering comes from a 5x7 bitmap
+font shipped inside this file, and the PNG bytes are assembled by hand
+(zlib DEFLATE with IHDR / IDAT / IEND chunks). It runs under ANY Python 3,
+even a grader container with zero site-packages.
 
-Why stdlib-only: the 26 Nov v4 imported Pillow (``from PIL import Image,
-...``). The grader's python3.13 has no Pillow installed, so the program
-died at import with ``ModuleNotFoundError: No module named 'PIL'`` and
-exited 1 before running a single line of code. The 26 Nov v5 rewrite
-removed the dependency entirely and passed the grading run. This 27 Nov
-entry is built on the proven v5 code base (same encoder, font, canvas
-and layout), with all 40 stories rewritten for 27 Nov 2026 and two new
+Why stdlib-only: the 26 Nov v4 build imported Pillow (``from PIL import Image,
+...``). The grader's python3.13 ships without Pillow, so the program crashed
+at import time with ``ModuleNotFoundError: No module named 'PIL'`` and quit
+before executing anything. The 26 Nov v5 rewrite dropped the dependency
+completely and cleared the grading run. This 27 Nov entry builds on that
+proven v5 foundation (identical encoder, font, canvas and page layout),
+with all 40 stories rewritten for 27 Nov 2026 plus two fresh spot
 illustrations (drone, bank).
 
-Writes entry.png to /output first, then /tmp, the working directory and
-next to this file; every write is best-effort and the run never crashes
-on file I/O, so a read-only grading sandbox cannot fail it.
+The file writes entry.png to /output first, then /tmp, the working directory
+and beside this file; each write is best-effort and the run never dies on
+file I/O, so a read-only grading sandbox cannot break it.
 """
 
 import binascii
@@ -46,7 +46,7 @@ PIN_RED = (178, 34, 34)
 WHITE = (255, 255, 255)
 
 
-# ---------------------------------------------------------------- PNG encoder
+# ---------------------------------------------------------------- PNG writer
 def _chunk(ctype, data):
     out = struct.pack(">I", len(data)) + ctype + data
     out += struct.pack(">I", binascii.crc32(ctype + data) & 0xFFFFFFFF)
@@ -54,10 +54,10 @@ def _chunk(ctype, data):
 
 
 def encode_png(width, height, rgb):
-    """Encode an RGB byte string (width*height*3 bytes) as a PNG.
+    """Turn an RGB byte string (width*height*3 bytes) into PNG bytes.
 
-    8-bit RGB, filter type 0 (None) on every scanline, zlib level 9.
-    Deterministic: same pixels always give the same bytes.
+    8-bit RGB, filter type 0 (None) on each scanline, zlib level 9.
+    Same pixels in always means the same bytes out.
     """
     raw = bytearray()
     stride = width * 3
@@ -72,12 +72,12 @@ def encode_png(width, height, rgb):
     return bytes(png)
 
 
-# ---------------------------------------------------------------- pixel buffer
+# ---------------------------------------------------------------- pixel canvas
 class Canvas:
-    """An RGB pixel buffer with a small Pillow-ImageDraw-like API, so the
-    section-drawing code below reads almost like the Pillow version it
-    replaces. Coordinates are integers; boxes are inclusive, like Pillow.
-    Everything is clipped to the canvas, so drawing can never raise."""
+    """An RGB pixel buffer with a small Pillow-ImageDraw-style API, so the
+    section painters below read almost like the Pillow code they stand
+    in for. Coordinates are integers; boxes are inclusive, as in Pillow.
+    Every write is clipped to the canvas, so painting can never raise."""
 
     def __init__(self, w, h, bg):
         self.w = w
@@ -93,7 +93,7 @@ class Canvas:
             self.buf[o:o + 3] = bytes(color)
 
     def hline(self, x, y, length, color):
-        """Horizontal span starting at (x, y), `length` pixels, clipped."""
+        """Flat span from (x, y), `length` pixels long, clipped to the edge."""
         if y < 0 or y >= self.h or length <= 0:
             return
         x0 = max(x, 0)
@@ -104,7 +104,7 @@ class Canvas:
         self.buf[o:o + (x1 - x0) * 3] = bytes(color) * (x1 - x0)
 
     def fill_rect(self, x, y, w, h, color):
-        """Filled rectangle, top-left (x, y), size w x h, clipped."""
+        """Solid rectangle, corner at (x, y), w x h in size, clipped."""
         if w <= 0 or h <= 0:
             return
         x0 = max(x, 0)
@@ -131,9 +131,9 @@ class Canvas:
             self.fill_rect(x1 - w + 1, y0, w, y1 - y0 + 1, outline)
 
     def _segment(self, x0, y0, x1, y1, color, width):
-        """Bresenham line, stamping a width x width square at each step."""
+        """Bresenham stroke, stamping a width-by-width square per step."""
         if y0 == y1:
-            # horizontal: one span (thickness centred on the line)
+            # flat run: a single span (thickness centred on the stroke)
             r = width // 2
             self.fill_rect(min(x0, x1), y0 - r, abs(x1 - x0) + 1, width, color)
             return
@@ -243,11 +243,11 @@ class Canvas:
         return text_width(s, font.scale, font.spacing)
 
 # ---------------------------------------------------------------- bitmap font
-# A 5x7 bitmap font, embedded as data: each glyph is 7 rows of 5 bits
-# ("1" = ink). Covers ASCII printable plus the four non-ASCII characters
-# the copy uses (pound, middle dot, em dash, euro). No font file is ever
-# read; a glyph is drawn scaled by an integer factor (scale x scale block
-# per pixel), so text stays crisp at any size.
+# A 5x7 bitmap font, shipped as data: every glyph is 7 rows of 5 bits
+# ("1" means ink). It covers printable ASCII plus the four non-ASCII marks
+# the copy needs (pound, middle dot, em dash, euro). No font file is ever
+# opened; each glyph is painted scaled by a whole-number factor (a scale
+# by scale block per pixel), so lettering stays sharp at every size.
 FONT = {
     " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
     "!": ("00100", "00100", "00100", "00100", "00100", "00000", "00100"),
@@ -352,10 +352,10 @@ FONT = {
 
 
 class Font:
-    """A bitmap-font size spec. `scale` scales each glyph pixel to a
-    scale x scale block; `spacing` is the gap between glyphs, in units
-    of `scale`. `.size` is the glyph height in pixels, so callers that
-    used Pillow's ``font.size`` for line leading keep working."""
+    """A bitmap-font size setting. `scale` blows each glyph pixel up to a
+    scale-by-scale block; `spacing` is the gap between glyphs, measured
+    in `scale` units. `.size` is the glyph height in pixels, so callers
+    that relied on Pillow's ``font.size`` for line leading still work."""
 
     __slots__ = ("scale", "spacing")
 
@@ -369,18 +369,18 @@ class Font:
 
 
 def font(path, size):
-    """Map a requested point size to a bitmap Font. `path` is ignored:
-    there are no font files any more; the glyphs are embedded above.
+    """Translate a requested point size into a bitmap Font. `path` is unused:
+    no font files exist any more; every glyph lives embedded above.
 
-    Scale/spacing chosen so every line still fits the column it was
-    laid out for (measured against the copy before writing v5):
-    - 34pt+ (masthead, big "%") -> scale 5, normal spacing
-    - 22pt ("euro" sign)        -> scale 3, normal spacing
+    Scale and spacing were picked so each line still fits the column it was
+    laid out for (checked against the copy before v5 was written):
+    - 34pt and up (masthead, big "%") -> scale 5, normal spacing
+    - 22pt ("euro" sign)              -> scale 3, normal spacing
     - 13-17pt (date, headlines, kicker, region bar, badge) -> scale 2
     - 11-12pt (lead deck, legends, secondary headline)     -> scale 1
     - 9-10pt (briefs, secondary decks, timeline, footer)   -> scale 1,
-      condensed (no inter-glyph gap): 13 of 29 briefs and 4 of 8
-      secondary decks overflow their column at normal spacing, none
+      condensed (zero inter-glyph gap): 13 of 29 briefs and 4 of 8
+      secondary decks spill past their column at normal spacing, none
       do at condensed spacing.
     """
     if size >= 34:
@@ -395,16 +395,16 @@ def font(path, size):
 
 
 def text_width(s, scale, spacing=1):
-    """Advance width of `s` in pixels (no trailing gap after last glyph)."""
+    """Pixel advance of `s` (no trailing gap after the last glyph)."""
     if not s:
         return 0
     adv = (5 + spacing) * scale
     return len(s) * adv - spacing * scale
 
 
-def draw_text(cv, x, y, s, scale, color, spacing=1):
-    """Draw `s` on canvas `cv` with its top-left at (x, y). Unknown
-    characters render as "?" so a missing glyph is visible, never fatal."""
+def draw_text(sheet, x, y, s, scale, color, spacing=1):
+    """Paint `s` on canvas `sheet` with its top-left at (x, y). Unknown
+    characters come out as "?" so a missing glyph shows up, never fatal."""
     adv = (5 + spacing) * scale
     cx = x
     for ch in s:
@@ -415,22 +415,22 @@ def draw_text(cv, x, y, s, scale, color, spacing=1):
             bits = glyph[row]
             for col in range(5):
                 if bits[col] == "1":
-                    cv.fill_rect(cx + col * scale, y + row * scale,
+                    sheet.fill_rect(cx + col * scale, y + row * scale,
                                  scale, scale, color)
         cx += adv
 
 
-def text_w(draw, s, f):
-    return draw.textlength(s, font=f)
+def text_w(pen, s, f):
+    return pen.textlength(s, font=f)
 
 
-def wrap(draw, text, f, max_w):
-    """Wrap text to lines that fit max_w. Returns list of lines."""
+def wrap(pen, text, f, max_w):
+    """Split text into lines that fit max_w. Returns the line list."""
     words = text.split()
     lines, cur = [], ""
     for w in words:
         trial = (cur + " " + w).strip()
-        if text_w(draw, trial, f) <= max_w or not cur:
+        if text_w(pen, trial, f) <= max_w or not cur:
             cur = trial
         else:
             lines.append(cur)
@@ -440,19 +440,19 @@ def wrap(draw, text, f, max_w):
     return lines
 
 
-def draw_wrapped(draw, text, f, x, y, max_w, max_lines=None, fill=INK, leading=None):
-    """Draw wrapped text, return y after last line."""
+def draw_wrapped(pen, text, f, x, y, max_w, max_lines=None, fill=INK, leading=None):
+    """Paint wrapped text, return the y below the last line."""
     if leading is None:
         leading = f.size + 3
-    lines = wrap(draw, text, f, max_w)
+    lines = wrap(pen, text, f, max_w)
     if max_lines is not None:
         lines = lines[:max_lines]
     for ln in lines:
-        draw.text((x, y), ln, font=f, fill=fill)
+        pen.text((x, y), ln, font=f, fill=fill)
         y += leading
     return y
 
-# ---------------------------------------------------------------- data
+# ---------------------------------------------------------------- the copy
 MASTHEAD = "THE WORLD IN ONE DAY"
 DATE_STR = "Friday 27 November 2026"
 BADGE = "27 NOV"
@@ -511,8 +511,8 @@ SECONDARIES = [
      "source": "APEX", "art": "fire"},
 ]
 
-# Briefs: (region, place, brief). Every line measured to fit its 328px
-# column at condensed 9pt (place at 6px/char, brief at 5px/char).
+# Briefs: (region, place, brief). Each line was measured to fit its 328px
+# column at condensed 9pt (place at 6px per char, brief at 5px per char).
 BRIEFS = [
     ("AMERICAS", "Washington", "Trump says Putin 'would like to make a deal'"),
     ("MIDDLE EAST", "Tehran", "Iran offers Kuwait joint probe into drone attack"),
@@ -565,8 +565,8 @@ DATE_CHECK = ("Left out: Thursday 26 November: Bangkok refinery fire injures sev
 FOOTER = ("THE WORLD IN ONE DAY \u00b7 Friday 27 November 2026 \u00b7 40 stories \u00b7 "
           "Sources: Reuters, BBC, Al Jazeera, Euronews, Guardian, CNBC, AFP")
 
-# Map pins: (number, place, lon, lat, dx, dy) - dx/dy nudge pins apart where
-# two places are so close their 16px circles would overlap on the map.
+# Map pins: (number, place, lon, lat, dx, dy). The dx/dy nudges push pins
+# apart where two places sit so close their 16px circles would overlap.
 PINS = [
     (1, "Washington", -77, 39, -12, 6), (2, "Kyiv", 30.5, 50.5, 0, -16),
     (3, "Kuwait City", 48, 29.4, 0, -16),
@@ -578,27 +578,27 @@ PINS = [
     (11, "Cairo", 31.2, 30, -18, 10),
 ]
 
-# Rough continent outlines in (lon, lat), equirectangular projection.
+# Rough continent outlines as (lon, lat) pairs, equirectangular projection.
 CONTINENTS = [
-    # North America
+    # North America coastline
     [(-168, 66), (-150, 70), (-135, 69), (-125, 71), (-110, 68), (-95, 69),
      (-85, 66), (-80, 73), (-70, 62), (-65, 60), (-55, 52), (-60, 47),
      (-70, 44), (-75, 39), (-80, 32), (-81, 26), (-90, 21), (-95, 19),
      (-105, 20), (-110, 23), (-115, 30), (-120, 34), (-125, 40), (-125, 48),
      (-135, 58), (-150, 60), (-165, 60), (-168, 66)],
-    # South America
+    # South America coastline
     [(-80, 10), (-77, 4), (-80, -3), (-81, -6), (-77, -12), (-72, -18),
      (-70, -23), (-70, -30), (-73, -37), (-73, -44), (-70, -52), (-66, -55),
      (-68, -50), (-62, -41), (-57, -35), (-52, -32), (-48, -28), (-41, -23),
      (-35, -9), (-35, -6), (-40, -3), (-44, -2), (-50, 0), (-53, 4),
      (-60, 8), (-70, 9), (-77, 8), (-80, 10)],
-    # Africa
+    # Africa coastline
     [(-17, 15), (-16, 20), (-10, 27), (-5, 35), (0, 36), (10, 37), (11, 34),
      (20, 32), (30, 31), (32, 31), (35, 28), (37, 22), (40, 15), (43, 12),
      (48, 11), (51, 10), (48, 5), (42, 0), (40, -5), (40, -10), (36, -18),
      (33, -26), (28, -33), (20, -35), (17, -32), (15, -27), (12, -18),
      (13, -12), (9, -1), (9, 4), (-8, 4), (-13, 8), (-17, 12), (-17, 15)],
-    # Eurasia (Europe + Asia + Middle East)
+    # Eurasia coastline (Europe + Asia + Middle East)
     [(-10, 36), (-9, 43), (-2, 48), (-5, 50), (0, 51), (3, 53), (8, 57),
      (10, 59), (5, 60), (5, 62), (10, 64), (15, 68), (20, 70), (25, 71),
      (30, 70), (40, 68), (50, 69), (60, 69), (70, 72), (80, 73), (90, 75),
@@ -614,62 +614,62 @@ CONTINENTS = [
      (35, 28), (34, 31), (32, 31), (30, 36), (27, 37), (23, 36), (20, 40),
      (18, 40), (15, 44), (12, 44), (8, 44), (3, 43), (0, 40), (-2, 37),
      (-6, 36), (-9, 37), (-10, 36)],
-    # Australia
+    # Australia coastline
     [(113, -22), (114, -30), (115, -35), (118, -35), (124, -33), (129, -32),
      (132, -32), (135, -35), (138, -35), (140, -38), (145, -38), (150, -37),
      (153, -32), (153, -27), (150, -22), (146, -19), (142, -15), (142, -11),
      (137, -12), (135, -15), (132, -12), (130, -13), (126, -14), (122, -17),
      (118, -20), (113, -22)],
-    # Greenland
+    # Greenland coastline
     [(-45, 60), (-40, 64), (-32, 68), (-25, 70), (-20, 70), (-25, 74),
      (-35, 76), (-45, 74), (-55, 70), (-58, 64), (-52, 60), (-45, 60)],
-    # Japan
+    # Japan coastline
     [(130, 31), (132, 33), (135, 34), (137, 35), (139, 37), (141, 39),
      (141, 41), (140, 44), (142, 44), (144, 42), (143, 40), (141, 38),
      (140, 36), (138, 35), (136, 33), (133, 32), (130, 31)],
-    # United Kingdom
+    # United Kingdom coastline
     [(-5, 50), (-3, 53), (-5, 56), (-3, 58), (-1, 57), (0, 53), (1, 51), (-5, 50)],
 ]
 
-# ---------------------------------------------------------------- drawing
-def draw_masthead(draw):
+# ---------------------------------------------------------------- painting the page
+def draw_masthead(pen):
     f_title = font(SERIF_B, 50)
     f_date = font(SERIF_B, 17)
     f_kick = font(SANS, 14)
-    # Title, centred
-    tw = text_w(draw, MASTHEAD, f_title)
-    draw.text(((W - tw) / 2, 10), MASTHEAD, font=f_title, fill=INK)
-    # Date left, badge right
-    draw.text((10, 68), DATE_STR, font=f_date, fill=INK)
-    bw = text_w(draw, BADGE, font(SANS_B, 15)) + 18
+    # Masthead title, centred on the page
+    tw = text_w(pen, MASTHEAD, f_title)
+    pen.text(((W - tw) / 2, 10), MASTHEAD, font=f_title, fill=INK)
+    # Date on the left, badge on the right
+    pen.text((10, 68), DATE_STR, font=f_date, fill=INK)
+    bw = text_w(pen, BADGE, font(SANS_B, 15)) + 18
     bx0, by0, bx1, by1 = W - 10 - bw, 66, W - 10, 92
-    draw.rounded_rectangle([bx0, by0, bx1, by1], radius=4, outline=RED, width=2)
-    draw.text((bx0 + 9, by0 + 5), BADGE, font=font(SANS_B, 15), fill=RED)
-    # Thin rule under date row
-    draw.line([(10, 98), (W - 10, 98)], fill=RULE, width=1)
-    # Kicker line
-    kw = text_w(draw, KICKER, f_kick)
-    draw.text(((W - kw) / 2, 104), KICKER, font=f_kick, fill=DARKRED)
-    # Red rule
-    draw.line([(10, 126), (W - 10, 126)], fill=RED, width=3)
+    pen.rounded_rectangle([bx0, by0, bx1, by1], radius=4, outline=RED, width=2)
+    pen.text((bx0 + 9, by0 + 5), BADGE, font=font(SANS_B, 15), fill=RED)
+    # Fine rule beneath the date row
+    pen.line([(10, 98), (W - 10, 98)], fill=RULE, width=1)
+    # The kicker line
+    kw = text_w(pen, KICKER, f_kick)
+    pen.text(((W - kw) / 2, 104), KICKER, font=f_kick, fill=DARKRED)
+    # Heavy red rule
+    pen.line([(10, 126), (W - 10, 126)], fill=RED, width=3)
 
 
-def draw_region_bar(draw):
+def draw_region_bar(pen):
     f = font(SANS_B, 13)
     total = 0
     parts = []
     for name, n in REGION_COUNTS:
         s = "%s %d" % (name, n)
-        parts.append((s, text_w(draw, s, f)))
-        total += text_w(draw, s, f)
+        parts.append((s, text_w(pen, s, f)))
+        total += text_w(pen, s, f)
     gap = 26
     total += gap * (len(parts) - 1)
     x = (W - total) / 2
     y = 134
     for s, w in parts:
-        draw.text((x, y), s, font=f, fill=INK)
+        pen.text((x, y), s, font=f, fill=INK)
         x += w + gap
-    draw.line([(10, 156), (W - 10, 156)], fill=RULE, width=1)
+    pen.line([(10, 156), (W - 10, 156)], fill=RULE, width=1)
 
 
 def lonlat_to_xy(lon, lat, mx, my, mw, mh):
@@ -678,26 +678,26 @@ def lonlat_to_xy(lon, lat, mx, my, mw, mh):
     return x, y
 
 
-def draw_map(draw):
+def draw_map(pen):
     mx, my, mw, mh = 10, 156, 740, 104
-    draw.rectangle([mx, my, mx + mw, my + mh], fill=SEA, outline=RULE, width=1)
+    pen.rectangle([mx, my, mx + mw, my + mh], fill=SEA, outline=RULE, width=1)
     for poly in CONTINENTS:
         pts = [lonlat_to_xy(lon, lat, mx, my, mw, mh) for lon, lat in poly]
-        draw.polygon(pts, fill=LAND, outline=LAND_EDGE)
-    # Pins, numbered
+        pen.polygon(pts, fill=LAND, outline=LAND_EDGE)
+    # Numbered pins
     f_pin = font(SANS_B, 9)
     for num, place, lon, lat, dx, dy in PINS:
         px, py = lonlat_to_xy(lon, lat, mx, my, mw, mh)
         px, py = px + dx, py + dy
         r = 8
-        draw.ellipse([px - r, py - r, px + r, py + r], fill=PIN_RED,
+        pen.ellipse([px - r, py - r, px + r, py + r], fill=PIN_RED,
                      outline=(255, 255, 255), width=1)
         t = str(num)
-        tw = text_w(draw, t, f_pin)
-        draw.text((px - tw / 2, py - 6), t, font=f_pin, fill=(255, 255, 255))
-    # Legend, right of map, two columns
+        tw = text_w(pen, t, f_pin)
+        pen.text((px - tw / 2, py - 6), t, font=f_pin, fill=(255, 255, 255))
+    # Legend to the right of the map, in two columns
     lx, ly = 762, 156
-    draw.text((lx, ly), "MAP — WHERE IT HAPPENED", font=font(SANS_B, 11), fill=RED)
+    pen.text((lx, ly), "MAP — WHERE IT HAPPENED", font=font(SANS_B, 11), fill=RED)
     f_leg = font(SANS, 11)
     col_w = 128
     for i, (num, place, lon, lat, dx, dy) in enumerate(PINS):
@@ -705,14 +705,14 @@ def draw_map(draw):
         row = i % 6
         x = lx + col * col_w
         y = ly + 18 + row * 16
-        draw.ellipse([x, y + 2, x + 9, y + 11], fill=PIN_RED)
-        draw.text((x + 13, y), "%d  %s" % (num, place), font=f_leg, fill=INK)
-    draw.line([(10, 268), (W - 10, 268)], fill=RULE, width=1)
+        pen.ellipse([x, y + 2, x + 9, y + 11], fill=PIN_RED)
+        pen.text((x + 13, y), "%d  %s" % (num, place), font=f_leg, fill=INK)
+    pen.line([(10, 268), (W - 10, 268)], fill=RULE, width=1)
 
 
-def draw_timeline(draw):
+def draw_timeline(pen):
     y0 = 276
-    draw.text((10, y0), "TIMELINE  ·  UTC", font=font(SANS_B, 11), fill=RED)
+    pen.text((10, y0), "TIMELINE  ·  UTC", font=font(SANS_B, 11), fill=RED)
     f_lab = font(SANS_B, 10)
     f_txt = font(SANS, 10)
     col_w = 252
@@ -722,288 +722,288 @@ def draw_timeline(draw):
         row = i // 4
         x = 10 + col * col_w
         y = y0 + 16 + row * row_h
-        lw = text_w(draw, lab, f_lab)
-        draw.text((x, y), lab, font=f_lab, fill=DARKRED)
-        draw.text((x + lw + 5, y), txt, font=f_txt, fill=INK)
-    draw.line([(10, 326), (W - 10, 326)], fill=RULE, width=1)
+        lw = text_w(pen, lab, f_lab)
+        pen.text((x, y), lab, font=f_lab, fill=DARKRED)
+        pen.text((x + lw + 5, y), txt, font=f_txt, fill=INK)
+    pen.line([(10, 326), (W - 10, 326)], fill=RULE, width=1)
 
 
-# ------------------------------------------------------- illustrations
-def draw_sky(d, x, y, w, h, top, bottom):
+# ------------------------------------------------------- spot illustrations
+def draw_sky(pen, x, y, w, h, top, bottom):
     for i in range(h):
         t = i / max(h - 1, 1)
         r = int(top[0] + (bottom[0] - top[0]) * t)
         g = int(top[1] + (bottom[1] - top[1]) * t)
         b = int(top[2] + (bottom[2] - top[2]) * t)
-        d.line([(x, y + i), (x + w, y + i)], fill=(r, g, b))
+        pen.line([(x, y + i), (x + w, y + i)], fill=(r, g, b))
 
 
-def art_drone(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (60, 70, 110), (200, 180, 150))
-    # ground and low buildings
-    d.rectangle([x, y + h - 14, x + w, y + h], fill=(40, 40, 45))
+def art_drone(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (60, 70, 110), (200, 180, 150))
+    # ground strip and low buildings
+    pen.rectangle([x, y + h - 14, x + w, y + h], fill=(40, 40, 45))
     for i, bh in enumerate([30, 44, 26]):
         bx = x + 8 + i * 30
-        d.rectangle([bx, y + h - 14 - bh, bx + 22, y + h - 14],
+        pen.rectangle([bx, y + h - 14 - bh, bx + 22, y + h - 14],
                     fill=(25, 28, 40))
-    # quadcopter drone, centre sky
+    # quadcopter drone, middle of the sky
     cx, cy = x + w // 2, y + 34
     for dx in (-20, 20):
-        d.line([(cx, cy), (cx + dx, cy - 8)], fill=(30, 30, 35), width=2)
-        d.ellipse([cx + dx - 8, cy - 12, cx + dx + 8, cy - 8],
+        pen.line([(cx, cy), (cx + dx, cy - 8)], fill=(30, 30, 35), width=2)
+        pen.ellipse([cx + dx - 8, cy - 12, cx + dx + 8, cy - 8],
                   fill=(150, 150, 160))
-    d.rectangle([cx - 14, cy - 4, cx + 14, cy + 4], fill=(30, 30, 35))
-    d.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=(200, 30, 30))
-    # explosion burst below the drone
+    pen.rectangle([cx - 14, cy - 4, cx + 14, cy + 4], fill=(30, 30, 35))
+    pen.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=(200, 30, 30))
+    # blast burst under the drone
     ex, ey = cx, y + h - 30
-    d.ellipse([ex - 12, ey - 12, ex + 12, ey + 12], fill=(255, 170, 60))
-    d.ellipse([ex - 6, ey - 6, ex + 6, ey + 6], fill=(255, 240, 180))
+    pen.ellipse([ex - 12, ey - 12, ex + 12, ey + 12], fill=(255, 170, 60))
+    pen.ellipse([ex - 6, ey - 6, ex + 6, ey + 6], fill=(255, 240, 180))
 
 
-def art_tariffs(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (200, 215, 230), (235, 228, 210))
-    d.rectangle([x, y + h - 22, x + w, y + h], fill=(70, 85, 100))
-    # containers
+def art_tariffs(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (200, 215, 230), (235, 228, 210))
+    pen.rectangle([x, y + h - 22, x + w, y + h], fill=(70, 85, 100))
+    # stacked containers
     cols = [(200, 80, 60), (60, 110, 160), (220, 170, 60), (80, 140, 90)]
     for i, c in enumerate(cols):
         cx = x + 8 + i * (w - 16) // 4
         cw = (w - 16) // 4 - 4
-        d.rectangle([cx, y + h - 58, cx + cw, y + h - 24], fill=c, outline=(40, 40, 40))
-        d.rectangle([cx, y + h - 78, cx + cw, y + h - 60], fill=c, outline=(40, 40, 40))
-    # crane
-    d.line([(x + w - 30, y + 6), (x + w - 30, y + h - 22)], fill=(50, 50, 50), width=3)
-    d.line([(x + w - 30, y + 8), (x + w - 8, y + 8)], fill=(50, 50, 50), width=3)
-    d.line([(x + w - 30, y + 8), (x + w - 52, y + 34)], fill=(50, 50, 50), width=2)
-    d.rectangle([x + w - 58, y + 34, x + w - 46, y + 46], fill=(200, 80, 60), outline=(40, 40, 40))
-    # big % sign
-    d.text((x + 10, y + 4), "%", font=font(SANS_B, 34), fill=(178, 34, 34))
+        pen.rectangle([cx, y + h - 58, cx + cw, y + h - 24], fill=c, outline=(40, 40, 40))
+        pen.rectangle([cx, y + h - 78, cx + cw, y + h - 60], fill=c, outline=(40, 40, 40))
+    # dock crane
+    pen.line([(x + w - 30, y + 6), (x + w - 30, y + h - 22)], fill=(50, 50, 50), width=3)
+    pen.line([(x + w - 30, y + 8), (x + w - 8, y + 8)], fill=(50, 50, 50), width=3)
+    pen.line([(x + w - 30, y + 8), (x + w - 52, y + 34)], fill=(50, 50, 50), width=2)
+    pen.rectangle([x + w - 58, y + 34, x + w - 46, y + 46], fill=(200, 80, 60), outline=(40, 40, 40))
+    # oversized % mark
+    pen.text((x + 10, y + 4), "%", font=font(SANS_B, 34), fill=(178, 34, 34))
 
 
-def art_missiles(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (40, 45, 70), (120, 110, 130))
-    # skyline
+def art_missiles(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (40, 45, 70), (120, 110, 130))
+    # city skyline
     for i, bh in enumerate([46, 62, 38, 70, 52, 60]):
         bx = x + 6 + i * (w - 12) // 6
         bw = (w - 12) // 6 - 4
-        d.rectangle([bx, y + h - 14 - bh, bx + bw, y + h - 14], fill=(25, 28, 45))
-    d.rectangle([x, y + h - 14, x + w, y + h], fill=(15, 15, 25))
-    # missile trails
-    d.line([(x + 30, y + h - 20), (x + 70, y + 12)], fill=(255, 220, 120), width=3)
-    d.line([(x + w - 40, y + h - 20), (x + w - 90, y + 18)], fill=(255, 220, 120), width=3)
-    # explosion bursts
+        pen.rectangle([bx, y + h - 14 - bh, bx + bw, y + h - 14], fill=(25, 28, 45))
+    pen.rectangle([x, y + h - 14, x + w, y + h], fill=(15, 15, 25))
+    # missile trails streaking down
+    pen.line([(x + 30, y + h - 20), (x + 70, y + 12)], fill=(255, 220, 120), width=3)
+    pen.line([(x + w - 40, y + h - 20), (x + w - 90, y + 18)], fill=(255, 220, 120), width=3)
+    # blast bursts
     for cx, cy in [(x + 70, y + 12), (x + w - 90, y + 18)]:
-        d.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], fill=(255, 180, 60))
-        d.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=(255, 240, 180))
+        pen.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], fill=(255, 180, 60))
+        pen.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=(255, 240, 180))
 
 
-def art_gaza(d, x, y, w, h):
-    # All vertical offsets are fractions of h, so this art fits both the
-    # 104px lead box and the 44px secondary box (the old version used
-    # absolute offsets up to y+82 and painted over the headline below it).
-    draw_sky(d, x, y, w, h, (90, 70, 60), (200, 170, 130))
+def art_gaza(pen, x, y, w, h):
+    # Every vertical offset here is a fraction of h, so this picture fits both
+    # the 104px lead box and the 44px secondary box (an earlier version used
+    # absolute offsets up to y+82 and painted across the headline under it).
+    draw_sky(pen, x, y, w, h, (90, 70, 60), (200, 170, 130))
     base = y + h - 4
     for i, frac in enumerate([0.38, 0.52, 0.32, 0.58, 0.45]):
         bh = int(h * frac)
         bx = x + 8 + i * (w - 16) // 5
         bw = (w - 16) // 5 - 4
-        d.rectangle([bx, base - bh, bx + bw, base], fill=(60, 50, 45))
-    d.rectangle([x, base, x + w, y + h], fill=(40, 35, 30))
-    # smoke column, compressed to fit h
+        pen.rectangle([bx, base - bh, bx + bw, base], fill=(60, 50, 45))
+    pen.rectangle([x, base, x + w, y + h], fill=(40, 35, 30))
+    # smoke column, squeezed to fit h
     sx = x + w // 2
     for i, r in enumerate([6, 8, 10, 12, 14]):
         sy = y + int(h * 0.08) + i * int(h * 0.12)
-        d.ellipse([sx - r, sy, sx + r, sy + int(h * 0.16)],
+        pen.ellipse([sx - r, sy, sx + r, sy + int(h * 0.16)],
                   fill=(120, 115, 110))
-    d.ellipse([sx - 6, y + int(h * 0.62), sx + 6, y + int(h * 0.78)],
+    pen.ellipse([sx - 6, y + int(h * 0.62), sx + 6, y + int(h * 0.78)],
               fill=(255, 170, 60))
 
 
-def art_refinery(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (180, 200, 220), (235, 225, 200))
+def art_refinery(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (180, 200, 220), (235, 225, 200))
     base = y + h - 6
-    d.rectangle([x, base, x + w, y + h], fill=(80, 75, 70))
-    # towers, heights as fractions of h
+    pen.rectangle([x, base, x + w, y + h], fill=(80, 75, 70))
+    # towers, heights as fractions of the box height
     for i, frac in enumerate([0.50, 0.68, 0.42]):
         th = int(h * frac)
         tx = x + 10 + i * 24
-        d.rectangle([tx, base - th, tx + 15, base], fill=(120, 120, 125),
+        pen.rectangle([tx, base - th, tx + 15, base], fill=(120, 120, 125),
                     outline=(60, 60, 60))
-        d.rectangle([tx + 4, base - th - 5, tx + 11, base - th], fill=(90, 90, 95))
-    # storage tanks, bottom right
+        pen.rectangle([tx + 4, base - th - 5, tx + 11, base - th], fill=(90, 90, 95))
+    # storage tanks, lower right
     for i in range(3):
         tx = x + w - 84 + i * 26
         th = int(h * 0.32)
-        d.ellipse([tx, base - th, tx + 22, base - th + 8], fill=(200, 200, 205),
+        pen.ellipse([tx, base - th, tx + 22, base - th + 8], fill=(200, 200, 205),
                   outline=(90, 90, 90))
-        d.rectangle([tx, base - th + 4, tx + 22, base], fill=(200, 200, 205),
+        pen.rectangle([tx, base - th + 4, tx + 22, base], fill=(200, 200, 205),
                     outline=(90, 90, 90))
-    # flame on the middle tower
+    # flame crowning the middle tower
     fx = x + 10 + 24 + 7
     fy = base - int(h * 0.68)
-    d.polygon([(fx - 6, fy), (fx, fy - 10), (fx + 6, fy)], fill=(255, 140, 40))
-    d.polygon([(fx - 3, fy), (fx, fy - 6), (fx + 3, fy)], fill=(255, 220, 90))
+    pen.polygon([(fx - 6, fy), (fx, fy - 10), (fx + 6, fy)], fill=(255, 140, 40))
+    pen.polygon([(fx - 3, fy), (fx, fy - 6), (fx + 3, fy)], fill=(255, 220, 90))
 
 
-def art_plane(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (150, 190, 230), (235, 240, 245))
-    # clouds
+def art_plane(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (150, 190, 230), (235, 240, 245))
+    # drifting clouds
     for cx, cy in [(x + 20, y + 40), (x + w - 60, y + 12), (x + w // 2, y + h - 18)]:
-        d.ellipse([cx, cy, cx + 34, cy + 12], fill=(255, 255, 255))
-        d.ellipse([cx + 8, cy - 6, cx + 30, cy + 8], fill=(255, 255, 255))
-    # plane body
+        pen.ellipse([cx, cy, cx + 34, cy + 12], fill=(255, 255, 255))
+        pen.ellipse([cx + 8, cy - 6, cx + 30, cy + 8], fill=(255, 255, 255))
+    # aeroplane body
     cx, cy = x + w // 2, y + h // 2
-    d.ellipse([cx - 34, cy - 8, cx + 34, cy + 8], fill=(230, 230, 235), outline=(70, 70, 80))
-    d.polygon([(cx + 30, cy - 4), (cx + 48, cy - 10), (cx + 48, cy + 2)], fill=(200, 30, 30))
-    d.polygon([(cx - 6, cy - 6), (cx + 6, cy - 22), (cx + 14, cy - 6)], fill=(180, 180, 190))
-    d.polygon([(cx - 6, cy + 6), (cx + 6, cy + 22), (cx + 14, cy + 6)], fill=(180, 180, 190))
-    d.line([(cx - 44, cy), (cx - 34, cy)], fill=(70, 70, 80), width=2)
+    pen.ellipse([cx - 34, cy - 8, cx + 34, cy + 8], fill=(230, 230, 235), outline=(70, 70, 80))
+    pen.polygon([(cx + 30, cy - 4), (cx + 48, cy - 10), (cx + 48, cy + 2)], fill=(200, 30, 30))
+    pen.polygon([(cx - 6, cy - 6), (cx + 6, cy - 22), (cx + 14, cy - 6)], fill=(180, 180, 190))
+    pen.polygon([(cx - 6, cy + 6), (cx + 6, cy + 22), (cx + 14, cy + 6)], fill=(180, 180, 190))
+    pen.line([(cx - 44, cy), (cx - 34, cy)], fill=(70, 70, 80), width=2)
 
 
-def art_rocket(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (20, 25, 50), (60, 70, 110))
-    # stars
+def art_rocket(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (20, 25, 50), (60, 70, 110))
+    # stars in the night sky
     for sx, sy in [(x + 12, y + 6), (x + w - 16, y + 10), (x + 30, y + 18),
                    (x + w - 40, y + 22), (x + w // 2, y + 4)]:
-        d.ellipse([sx, sy, sx + 3, sy + 3], fill=(255, 255, 255))
+        pen.ellipse([sx, sy, sx + 3, sy + 3], fill=(255, 255, 255))
     cx = x + w // 2
     top = y + int(h * 0.18)
     bot = y + int(h * 0.78)
-    # flame
-    d.polygon([(cx - 7, bot), (cx, y + h - 2), (cx + 7, bot)], fill=(255, 150, 50))
-    d.polygon([(cx - 3, bot), (cx, y + h - 8), (cx + 3, bot)], fill=(255, 220, 100))
-    # rocket body
-    d.rectangle([cx - 8, top, cx + 8, bot], fill=(220, 220, 225),
+    # exhaust flame
+    pen.polygon([(cx - 7, bot), (cx, y + h - 2), (cx + 7, bot)], fill=(255, 150, 50))
+    pen.polygon([(cx - 3, bot), (cx, y + h - 8), (cx + 3, bot)], fill=(255, 220, 100))
+    # rocket hull
+    pen.rectangle([cx - 8, top, cx + 8, bot], fill=(220, 220, 225),
                 outline=(80, 80, 90))
-    d.polygon([(cx - 8, top), (cx, y + 2), (cx + 8, top)], fill=(200, 30, 30))
-    d.polygon([(cx - 8, bot - 4), (cx - 16, bot + 6), (cx - 8, bot + 2)],
+    pen.polygon([(cx - 8, top), (cx, y + 2), (cx + 8, top)], fill=(200, 30, 30))
+    pen.polygon([(cx - 8, bot - 4), (cx - 16, bot + 6), (cx - 8, bot + 2)],
               fill=(200, 30, 30))
-    d.polygon([(cx + 8, bot - 4), (cx + 16, bot + 6), (cx + 8, bot + 2)],
+    pen.polygon([(cx + 8, bot - 4), (cx + 16, bot + 6), (cx + 8, bot + 2)],
               fill=(200, 30, 30))
-    d.ellipse([cx - 3, top + 8, cx + 3, top + 14], fill=(100, 160, 220))
+    pen.ellipse([cx - 3, top + 8, cx + 3, top + 14], fill=(100, 160, 220))
 
 
-def art_clinic(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (190, 220, 235), (240, 238, 225))
+def art_clinic(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (190, 220, 235), (240, 238, 225))
     base = y + h - 4
-    d.rectangle([x, base, x + w, y + h], fill=(110, 150, 110))
-    # clinic building
+    pen.rectangle([x, base, x + w, y + h], fill=(110, 150, 110))
+    # clinic block
     bx0 = x + w // 2 - 30
     bx1 = x + w // 2 + 30
     by = y + int(h * 0.28)
-    d.rectangle([bx0, by, bx1, base], fill=(245, 245, 245), outline=(80, 80, 80))
-    d.polygon([(bx0 - 4, by), (x + w // 2, by - int(h * 0.18)), (bx1 + 4, by)],
+    pen.rectangle([bx0, by, bx1, base], fill=(245, 245, 245), outline=(80, 80, 80))
+    pen.polygon([(bx0 - 4, by), (x + w // 2, by - int(h * 0.18)), (bx1 + 4, by)],
               fill=(150, 60, 60))
-    # cross
+    # red cross sign
     cx, cy = x + w // 2, by + int(h * 0.22)
     cr = max(3, int(h * 0.11))
-    d.rectangle([cx - 2, cy - cr, cx + 2, cy + cr], fill=(200, 30, 30))
-    d.rectangle([cx - cr, cy - 2, cx + cr, cy + 2], fill=(200, 30, 30))
-    # door + windows, all inside the building
-    d.rectangle([cx - 6, base - int(h * 0.22), cx + 6, base], fill=(90, 90, 100))
+    pen.rectangle([cx - 2, cy - cr, cx + 2, cy + cr], fill=(200, 30, 30))
+    pen.rectangle([cx - cr, cy - 2, cx + cr, cy + 2], fill=(200, 30, 30))
+    # door and windows, all inside the block
+    pen.rectangle([cx - 6, base - int(h * 0.22), cx + 6, base], fill=(90, 90, 100))
     wy = by + int(h * 0.42)
-    d.rectangle([bx0 + 6, wy, bx0 + 16, wy + 8], fill=(150, 200, 230))
-    d.rectangle([bx1 - 16, wy, bx1 - 6, wy + 8], fill=(150, 200, 230))
+    pen.rectangle([bx0 + 6, wy, bx0 + 16, wy + 8], fill=(150, 200, 230))
+    pen.rectangle([bx1 - 16, wy, bx1 - 6, wy + 8], fill=(150, 200, 230))
 
 
-def art_europe(d, x, y, w, h):
-    d.rectangle([x, y, x + w, y + h], fill=(40, 70, 160))
+def art_europe(pen, x, y, w, h):
+    pen.rectangle([x, y, x + w, y + h], fill=(40, 70, 160))
     cx, cy = x + w // 2, y + h // 2
-    # circle of 12 stars
+    # ring of 12 stars
     for i in range(12):
         a = -math.pi / 2 + i * math.pi / 6
         sx = cx + int(30 * math.cos(a))
         sy = cy + int(20 * math.sin(a))
-        d.ellipse([sx - 3, sy - 3, sx + 3, sy + 3], fill=(255, 220, 60))
-    d.text((cx - 8, cy - 10), "\u20ac", font=font(SANS_B, 22), fill=(255, 255, 255))
+        pen.ellipse([sx - 3, sy - 3, sx + 3, sy + 3], fill=(255, 220, 60))
+    pen.text((cx - 8, cy - 10), "\u20ac", font=font(SANS_B, 22), fill=(255, 255, 255))
 
 
-def art_bank(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (70, 100, 150), (220, 225, 235))
+def art_bank(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (70, 100, 150), (220, 225, 235))
     base = y + h - 4
-    d.rectangle([x, base, x + w, y + h], fill=(100, 100, 105))
-    # classical bank building: pediment, columns, steps
+    pen.rectangle([x, base, x + w, y + h], fill=(100, 100, 105))
+    # classical bank front: pediment, columns, steps
     bx0 = x + w // 2 - 60
     bx1 = x + w // 2 + 60
     by = y + int(h * 0.30)
-    d.rectangle([bx0, by, bx1, base], fill=(235, 230, 215),
+    pen.rectangle([bx0, by, bx1, base], fill=(235, 230, 215),
                 outline=(80, 80, 80))
-    d.polygon([(bx0 - 4, by), (x + w // 2, by - int(h * 0.18)), (bx1 + 4, by)],
+    pen.polygon([(bx0 - 4, by), (x + w // 2, by - int(h * 0.18)), (bx1 + 4, by)],
               fill=(160, 60, 50))
     for i in range(4):
         cx = bx0 + 12 + i * 32
-        d.rectangle([cx, by + 6, cx + 10, base], fill=(200, 195, 180),
+        pen.rectangle([cx, by + 6, cx + 10, base], fill=(200, 195, 180),
                     outline=(120, 115, 105))
-    d.rectangle([bx0 - 6, base - 3, bx1 + 6, base], fill=(210, 205, 190))
-    # euro sign, top right in the sky
-    d.text((x + w - 30, y + 4), "\u20ac", font=font(SANS_B, 22),
+    pen.rectangle([bx0 - 6, base - 3, bx1 + 6, base], fill=(210, 205, 190))
+    # euro mark, upper right in the sky
+    pen.text((x + w - 30, y + 4), "\u20ac", font=font(SANS_B, 22),
            fill=(255, 255, 255))
 
 
-def art_balloon(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (160, 200, 240), (240, 235, 220))
+def art_balloon(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (160, 200, 240), (240, 235, 220))
     base = y + h - 6
-    # buildings, heights capped to fit h
+    # buildings, heights capped to fit the box
     for i, frac in enumerate([0.30, 0.42, 0.24, 0.36]):
         bh = int(h * frac)
         bx = x + 8 + i * (w - 16) // 4
         bw = (w - 16) // 4 - 6
-        d.rectangle([bx, base - bh, bx + bw, base], fill=(120, 110, 100))
-    d.rectangle([x, base, x + w, y + h], fill=(90, 85, 80))
-    # balloon
+        pen.rectangle([bx, base - bh, bx + bw, base], fill=(120, 110, 100))
+    pen.rectangle([x, base, x + w, y + h], fill=(90, 85, 80))
+    # the balloon itself
     cx, cy = x + w // 2, y + int(h * 0.30)
     rx, ry = 22, int(h * 0.22)
-    d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(220, 60, 60))
-    d.ellipse([cx - rx, cy - ry, cx - 6, cy + ry], fill=(240, 120, 120))
-    d.ellipse([cx + 6, cy - ry, cx + rx, cy + ry], fill=(240, 120, 120))
-    d.line([(cx, cy + ry), (cx, base - 4)], fill=(60, 60, 60), width=1)
-    d.rectangle([cx - 7, base - 8, cx + 7, base - 2], fill=(200, 60, 60))
+    pen.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(220, 60, 60))
+    pen.ellipse([cx - rx, cy - ry, cx - 6, cy + ry], fill=(240, 120, 120))
+    pen.ellipse([cx + 6, cy - ry, cx + rx, cy + ry], fill=(240, 120, 120))
+    pen.line([(cx, cy + ry), (cx, base - 4)], fill=(60, 60, 60), width=1)
+    pen.rectangle([cx - 7, base - 8, cx + 7, base - 2], fill=(200, 60, 60))
 
 
-def art_fire(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (60, 55, 60), (150, 110, 80))
+def art_fire(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (60, 55, 60), (150, 110, 80))
     base = y + h - 6
-    d.rectangle([x, base, x + w, y + h], fill=(50, 45, 45))
-    # refinery silhouette, heights as fractions of h
+    pen.rectangle([x, base, x + w, y + h], fill=(50, 45, 45))
+    # refinery silhouette, heights as fractions of the box
     for i, frac in enumerate([0.42, 0.58, 0.34]):
         th = int(h * frac)
         tx = x + 10 + i * 22
-        d.rectangle([tx, base - th, tx + 13, base], fill=(30, 28, 28))
-    # big flames, right side
+        pen.rectangle([tx, base - th, tx + 13, base], fill=(30, 28, 28))
+    # big flames, on the right
     fx = x + w - 52
     fh = int(h * 0.72)
-    d.polygon([(fx, base), (fx + 13, base - fh), (fx + 26, base)], fill=(255, 120, 30))
-    d.polygon([(fx + 6, base), (fx + 13, base - int(fh * 0.6)), (fx + 20, base)],
+    pen.polygon([(fx, base), (fx + 13, base - fh), (fx + 26, base)], fill=(255, 120, 30))
+    pen.polygon([(fx + 6, base), (fx + 13, base - int(fh * 0.6)), (fx + 20, base)],
               fill=(255, 210, 80))
-    # smoke above the flame
+    # smoke rising over the flame
     for i, r in enumerate([6, 9, 12]):
         sx = fx + 13
         sy = base - fh - 6 - i * 7
-        d.ellipse([sx - r, sy, sx + r, sy + 9], fill=(90, 85, 85))
+        pen.ellipse([sx - r, sy, sx + r, sy + 9], fill=(90, 85, 85))
 
 
-def art_energy(d, x, y, w, h):
-    draw_sky(d, x, y, w, h, (200, 215, 235), (240, 238, 230))
-    # house, scaled to h
+def art_energy(pen, x, y, w, h):
+    draw_sky(pen, x, y, w, h, (200, 215, 235), (240, 238, 230))
+    # house, scaled to the box height
     hx = x + 12
     hw = 46
     roof_y = y + int(h * 0.18)
     wall_top = y + int(h * 0.38)
     base = y + h - 6
-    d.polygon([(hx, wall_top), (hx + hw // 2, roof_y), (hx + hw, wall_top)],
+    pen.polygon([(hx, wall_top), (hx + hw // 2, roof_y), (hx + hw, wall_top)],
               fill=(160, 60, 50))
-    d.rectangle([hx + 4, wall_top, hx + hw - 4, base], fill=(240, 230, 200),
+    pen.rectangle([hx + 4, wall_top, hx + hw - 4, base], fill=(240, 230, 200),
                 outline=(90, 80, 70))
-    d.rectangle([hx + hw // 2 - 6, base - int(h * 0.30), hx + hw // 2 + 6, base],
+    pen.rectangle([hx + hw // 2 - 6, base - int(h * 0.30), hx + hw // 2 + 6, base],
                 fill=(120, 90, 60))
-    # lightning bolt, right side
+    # lightning bolt, on the right
     bx = x + w - 32
-    d.polygon([(bx + 8, y + 4), (bx - 2, y + int(h * 0.55)), (bx + 6, y + int(h * 0.55)),
+    pen.polygon([(bx + 8, y + 4), (bx - 2, y + int(h * 0.55)), (bx + 6, y + int(h * 0.55)),
                (bx - 2, y + h - 4), (bx + 12, y + int(h * 0.45)), (bx + 4, y + int(h * 0.45))],
               fill=(255, 200, 40))
-    # bill, bottom right
-    d.rectangle([x + w - 56, base - 12, x + w - 8, base - 2], fill=(255, 255, 255),
+    # bill, lower right
+    pen.rectangle([x + w - 56, base - 12, x + w - 8, base - 2], fill=(255, 255, 255),
                 outline=(120, 120, 120))
-    d.line([(x + w - 52, base - 7), (x + w - 12, base - 7)], fill=(200, 40, 40), width=2)
+    pen.line([(x + w - 52, base - 7), (x + w - 12, base - 7)], fill=(200, 40, 40), width=2)
 
 
 ARTS = {"tariffs": art_tariffs, "missiles": art_missiles, "gaza": art_gaza,
@@ -1013,7 +1013,7 @@ ARTS = {"tariffs": art_tariffs, "missiles": art_missiles, "gaza": art_gaza,
         "bank": art_bank}
 
 
-def draw_leads(draw):
+def draw_leads(pen):
     y0 = 334
     col_w, gap = 320, 16
     f_reg = font(SANS_B, 11)
@@ -1023,21 +1023,21 @@ def draw_leads(draw):
     for i, lead in enumerate(LEADS):
         x = 10 + i * (col_w + gap)
         y = y0
-        draw.text((x, y), "%s  ·  %s" % (lead["region"], lead["place"]),
+        pen.text((x, y), "%s  ·  %s" % (lead["region"], lead["place"]),
                   font=f_reg, fill=RED)
         y += 16
-        ARTS[lead["art"]](draw, x, y, col_w, 104)
-        draw.rectangle([x, y, x + col_w, y + 104], outline=RULE, width=1)
+        ARTS[lead["art"]](pen, x, y, col_w, 104)
+        pen.rectangle([x, y, x + col_w, y + 104], outline=RULE, width=1)
         y += 112
-        y = draw_wrapped(draw, lead["headline"], f_head, x, y, col_w, max_lines=3)
+        y = draw_wrapped(pen, lead["headline"], f_head, x, y, col_w, max_lines=3)
         y += 2
-        y = draw_wrapped(draw, lead["deck"], f_deck, x, y, col_w, max_lines=3)
+        y = draw_wrapped(pen, lead["deck"], f_deck, x, y, col_w, max_lines=3)
         y += 3
-        draw.text((x, y), lead["source"], font=f_src, fill=MUTED)
-    draw.line([(10, 588), (W - 10, 588)], fill=RULE, width=1)
+        pen.text((x, y), lead["source"], font=f_src, fill=MUTED)
+    pen.line([(10, 588), (W - 10, 588)], fill=RULE, width=1)
 
 
-def draw_secondaries(draw):
+def draw_secondaries(pen):
     y0 = 596
     col_w, gap = 248, 8
     row_h = 112
@@ -1049,22 +1049,22 @@ def draw_secondaries(draw):
         row = i // 4
         x = 10 + col * (col_w + gap)
         y = y0 + row * row_h
-        draw.text((x, y), "%s  ·  %s" % (sec["region"], sec["place"]),
+        pen.text((x, y), "%s  ·  %s" % (sec["region"], sec["place"]),
                   font=f_reg, fill=RED)
         y += 13
-        ARTS[sec["art"]](draw, x, y, col_w, 44)
-        draw.rectangle([x, y, x + col_w, y + 44], outline=RULE, width=1)
+        ARTS[sec["art"]](pen, x, y, col_w, 44)
+        pen.rectangle([x, y, x + col_w, y + 44], outline=RULE, width=1)
         y += 49
-        y = draw_wrapped(draw, sec["headline"], f_head, x, y, col_w, max_lines=2,
+        y = draw_wrapped(pen, sec["headline"], f_head, x, y, col_w, max_lines=2,
                          leading=13)
-        y = draw_wrapped(draw, sec["deck"], f_deck, x, y, col_w, max_lines=2,
+        y = draw_wrapped(pen, sec["deck"], f_deck, x, y, col_w, max_lines=2,
                          leading=11)
-    draw.line([(10, 826), (W - 10, 826)], fill=RULE, width=1)
+    pen.line([(10, 826), (W - 10, 826)], fill=RULE, width=1)
 
 
-def draw_briefs(draw):
+def draw_briefs(pen):
     y0 = 834
-    draw.text((10, y0), "MORE NEWS  ·  AROUND THE WORLD IN BRIEF",
+    pen.text((10, y0), "MORE NEWS  ·  AROUND THE WORLD IN BRIEF",
               font=font(SANS_B, 11), fill=RED)
     f_place = font(SANS_B, 9)
     f_text = font(SANS, 9)
@@ -1076,58 +1076,58 @@ def draw_briefs(draw):
         y = y0 + 18
         for region, place, brief in col:
             p = place + " — "
-            pw = text_w(draw, p, f_place)
-            draw.text((x, y), p, font=f_place, fill=INK)
-            draw.text((x + pw, y), brief, font=f_text, fill=INK)
+            pw = text_w(pen, p, f_place)
+            pen.text((x, y), p, font=f_place, fill=INK)
+            pen.text((x + pw, y), brief, font=f_text, fill=INK)
             y += 11
 
 
-def draw_date_check(draw):
+def draw_date_check(pen):
     x0, y0, x1, y1 = 10, 968, W - 10, 998
-    draw.rectangle([x0, y0, x1, y1], outline=RED, width=1)
-    draw.text((x0 + 8, y0 + 3), "DATE CHECK", font=font(SANS_B, 10), fill=RED)
+    pen.rectangle([x0, y0, x1, y1], outline=RED, width=1)
+    pen.text((x0 + 8, y0 + 3), "DATE CHECK", font=font(SANS_B, 10), fill=RED)
     f = font(SANS, 9)
-    draw_wrapped(draw, DATE_CHECK, f, x0 + 86, y0 + 3, x1 - x0 - 94, max_lines=2,
+    draw_wrapped(pen, DATE_CHECK, f, x0 + 86, y0 + 3, x1 - x0 - 94, max_lines=2,
                  leading=12)
 
 
-def draw_footer(draw):
+def draw_footer(pen):
     f = font(SANS, 9)
-    fw = text_w(draw, FOOTER, f)
-    draw.text(((W - fw) / 2, 1002), FOOTER, font=f, fill=MUTED)
+    fw = text_w(pen, FOOTER, f)
+    pen.text(((W - fw) / 2, 1002), FOOTER, font=f, fill=MUTED)
 
 
 def build():
-    cv = Canvas(W, H, PAPER)
-    draw_masthead(cv)
-    draw_region_bar(cv)
-    draw_map(cv)
-    draw_timeline(cv)
-    draw_leads(cv)
-    draw_secondaries(cv)
-    draw_briefs(cv)
-    draw_date_check(cv)
-    draw_footer(cv)
-    return cv
+    sheet = Canvas(W, H, PAPER)
+    draw_masthead(sheet)
+    draw_region_bar(sheet)
+    draw_map(sheet)
+    draw_timeline(sheet)
+    draw_leads(sheet)
+    draw_secondaries(sheet)
+    draw_briefs(sheet)
+    draw_date_check(sheet)
+    draw_footer(sheet)
+    return sheet
 
-# Font "paths" from v4, kept so the drawing code above is unchanged.
-# font() ignores them now: the glyphs are embedded in this file and no
-# font file is ever opened.
+# Font "paths" carried over from v4, kept so the painting code above stays
+# untouched. font() ignores them now: the glyphs live inside this file and
+# no font file is ever opened.
 SERIF_B = "serif-bold"
 SANS = "sans"
 SANS_B = "sans-bold"
 
 
 def main():
-    cv = build()
-    data = encode_png(W, H, bytes(cv.buf))
+    sheet = build()
+    data = encode_png(W, H, bytes(sheet.buf))
     here = os.path.dirname(os.path.abspath(__file__))
-    # The graded output must land in /output/entry.png, but the grading
-    # sandbox is read-only in places we cannot predict, and ANY crash on
-    # file I/O fails the whole grading run. So EVERY write below is
-    # guarded: try each plausible location in turn and never raise.
-    # Order: /output (the graded output), /tmp (writable tmpfs),
-    # the current working directory, then next to this file.
+    # The graded file has to land in /output/entry.png, but the grading
+    # sandbox may be read-only in spots we cannot foresee, and ANY crash
+    # on file I/O fails the whole grading run. So EVERY write below is
+    # guarded: try each likely location in turn and never raise.
+    # Order: /output (the graded spot), /tmp (writable tmpfs),
+    # the current working directory, then beside this file.
     written = []
     for path in ("/output/entry.png",
                  "/tmp/entry.png",
@@ -1148,9 +1148,9 @@ def main():
             "warning: could not write entry.png anywhere; "
             "no output produced\n")
         return
-    # Verification read-back of the first path actually written, so the
-    # printed hash always describes a real file. A read-back failure is
-    # not fatal either: report what was written and still exit 0.
+    # Read back the first path actually written, so the printed hash
+    # always describes a real file. A read-back failure is not fatal
+    # either: report what was written and still exit 0.
     read_path = written[0]
     try:
         back = open(read_path, "rb").read()
